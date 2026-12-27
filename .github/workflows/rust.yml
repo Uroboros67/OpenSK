@@ -47,6 +47,29 @@ jobs:
           # 2. Wyświetlamy pliki definicji płytek (board), aby sprawdzić dokładną składnię pinów
           echo "=== Board definition files ==="
           find "$RUNNER_DIR/src" -type f -exec head -n 120 {} +
+          
+      - name: Inspect and Patch SuperMini pins (button.rs & led.rs)
+        run: |
+          BOARD_DIR="third_party/wasefire/crates/runner-nordic/src/board"
+          
+          echo "=== Original button.rs ==="
+          cat "$BOARD_DIR/button.rs"
+          
+          echo "=== Original led.rs ==="
+          cat "$BOARD_DIR/led.rs"
+          
+          # 1. Przycisk (button.rs): zamieniamy pin dongle'a (p1_06) na pin 006 (p0_06, obok GND na SuperMini)
+          sed -i 's/p1_06/p0_06/g' "$BOARD_DIR/button.rs"
+          
+          # 2. Dioda LED (led.rs): zamieniamy pierwszą diodę dongle'a (p0_06 lub p0_08) na p0_15 (niebieska LED na SuperMini)
+          sed -i 's/p0_06/p0_15/g' "$BOARD_DIR/led.rs"
+          sed -i 's/p0_08/p0_15/g' "$BOARD_DIR/led.rs"
+          
+          echo "=== Patched button.rs ==="
+          cat "$BOARD_DIR/button.rs"
+          
+          echo "=== Patched led.rs ==="
+          cat "$BOARD_DIR/led.rs"
 
       - name: Build OpenSK bundle for nRF52840
         working-directory: third_party/wasefire
