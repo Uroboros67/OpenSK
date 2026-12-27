@@ -1,0 +1,55 @@
+name: Build OpenSK UF2
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ develop, main ]
+
+jobs:
+  build-uf2:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libudev-dev pkg-config gcc-arm-none-eabi binutils-arm-none-eabi python3-pip
+          pip install uv
+
+      - name: Run OpenSK setup
+        run: ./setup.sh
+
+      - name: Build OpenSK runner (.elf) for nRF52840 Dongle
+        working-directory: third_party/wasefire
+        run: |
+          FEATURES="ctap1,config-command,es384"
+          SOFTWARE_CRYPTO="software-crypto-aes256-cbc,software-crypto-hmac-sha256,software-crypto-p256-ecdh,software-crypto-p256-ecdsa,software-crypto-p384-ecdsa"
+          
+          # Budujemy plik ELF bez wgrywania na urządzenie (pomijamy 'flash')
+          cargo xtask --release --native applet rust ../.. --opt-level=z --features="$FEATURES" \
+            runner nordic --board=dongle --opt-level=z --features=usb-ctap --features="$SOFTWARE_CRYPTO"
+
+      - name: Convert ELF to HEX and UF2
+        run: |
+          mkdir -p output
+          # Szukamy wygenerowanego pliku binarnego runnera w katalogu target
+          ELF_FILE=$(find third_party/wasefire/target -type f -name "runner" | head -n 1)
+          echo "Found ELF: $ELF_FILE"
+          
+          # Konwersja ELF -> HEX (zachowuje oryginalne adresy pamięci z linker scriptu!)
+          arm-none-eabi-objcopy -O ihex "$ELF_FILE" output/opensk_nrf52840.hex
+          
+          # Pobranie konwertera UF2 i konwersja HEX -> UF2 (rodzina układów nRF52840: 0xADA52840)
+          curl -sSL https://githubusercontent.com -o uf2conv.py
+          python3 uf2conv.py output/opensk_nrf52840.hex -c -f 0xADA52840 -o output/opensk_nrf52840.uf2
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: opensk-firmware
+          path: output/
