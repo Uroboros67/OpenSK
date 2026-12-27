@@ -1,14 +1,12 @@
-name: Build OpenSK
+name: Build OpenSK UF2 (SuperMini)
 
 on:
+  workflow_dispatch:
   push:
     branches: [ develop, main ]
-  pull_request:
-    branches: [ develop, main ]
-  workflow_dispatch:
 
 jobs:
-  build:
+  build-uf2:
     runs-on: ubuntu-latest
 
     steps:
@@ -17,25 +15,67 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install system dependencies & Python tools
+      - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libudev-dev pkg-config
+          sudo apt-get install -y libudev-dev pkg-config gcc-arm-none-eabi binutils-arm-none-eabi python3-pip
           pip install uv
-
-      - name: Cache Cargo dependencies
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/bin/
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
 
       - name: Run OpenSK setup
         run: ./setup.sh
 
-      - name: Build OpenSK
-        run: cargo build --verbose
+      - name: Inspect and Patch Wasefire runner-nordic for SuperMini
+        run: |
+          RUNNER_DIR=$(find third_party/wasefire -maxdepth 3 -type d -name "runner-nordic" | head -n 1)
+          echo "=== Files in $RUNNER_DIR ==="
+          find "$RUNNER_DIR" -maxdepth 3
+          
+          # 1. Wyświetlamy oryginalny plik memory.x
+          MEMORY_FILE=$(find "$RUNNER_DIR" -name "memory.x" | head -n 1)
+          echo "=== Original memory.x ($MEMORY_FILE) ==="
+          cat "$MEMORY_FILE"
+          
+          # Przesuwamy adres startowy na 0x26000 (dla bootloadera Adafruit UF2 z SoftDevice S140)
+          sed -i 's/ORIGIN = 0x00001000/ORIGIN = 0x00026000/g' "$MEMORY_FILE"
+          sed -i 's/ORIGIN = 0x1000/ORIGIN = 0x26000/g' "$MEMORY_FILE"
+          sed -i 's/LENGTH = 0x000DF000/LENGTH = 0x000CE000/g' "$MEMORY_FILE"
+          sed -i 's/LENGTH = 0xDF000/LENGTH = 0xCE000/g' "$MEMORY_FILE"
+          
+          echo "=== Patched memory.x ==="
+          cat "$MEMORY_FILE"
+          
+          # 2. Wyświetlamy pliki definicji płytek (board), aby sprawdzić dokładną składnię pinów
+          echo "=== Board definition files ==="
+          find "$RUNNER_DIR/src" -type f -exec head -n 120 {} +
+
+      - name: Build OpenSK runner (.elf)
+        working-directory: third_party/wasefire
+        run: |
+          FEATURES="ctap1,config-command,es384"
+          SOFTWARE_CRYPTO="software-crypto-aes256-cbc,software-crypto-hmac-sha256,software-crypto-p256-ecdh,software-crypto-p256-ecdsa,software-crypto-p384-ecdsa"
+          
+          cargo xtask --release --native applet rust ../.. --opt-level=z --features="$FEATURES" \
+            runner nordic --board=dongle --opt-level=z --features=usb-ctap --features="$SOFTWARE_CRYPTO"
+
+      - name: Convert ELF to HEX and UF2
+        run: |
+          mkdir -p output
+          ELF_FILE=$(find third_party/wasefire -path "*/thumbv7em-none-eabihf/release/*" -maxdepth 1 -type f ! -name "*.*" | head -n 1)
+          echo "Found ELF: $ELF_FILE"
+          
+          if [ -z "$ELF_FILE" ]; then
+            echo "Error: Could not find compiled ELF file!"
+            exit 1
+          fi
+          
+          arm-none-eabi-objcopy -O ihex "$ELF_FILE" output/opensk_supermini.hex
+          
+          curl -sSL https://githubusercontent.com -o uf2conv.py
+          python3 uf2conv.py output/opensk_supermini.hex -c -f 0xADA52840 -o output/opensk_supermini.uf2
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: opensk-supermini-firmware
+          path: output/
+
