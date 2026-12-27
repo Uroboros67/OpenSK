@@ -37,16 +37,26 @@ jobs:
       - name: Convert ELF to HEX and UF2
         run: |
           mkdir -p output
-          # Szukamy wygenerowanego pliku binarnego runnera w katalogu target
-          ELF_FILE=$(find third_party/wasefire/target -type f -name "runner" | head -n 1)
+          
+          # Wypisujemy pliki w katalogu release, aby widzieć dokładną ścieżkę w logach
+          find third_party/wasefire -path "*/thumbv7em-none-eabihf/release/*" -maxdepth 1 -type f
+          
+          # Szukamy pliku binarnego runnera (bez rozszerzenia .d, .rlib, .rmeta)
+          ELF_FILE=$(find third_party/wasefire -path "*/thumbv7em-none-eabihf/release/*" -maxdepth 1 -type f ! -name "*.*" | head -n 1)
           echo "Found ELF: $ELF_FILE"
           
-          # Konwersja ELF -> HEX (zachowuje oryginalne adresy pamięci z linker scriptu!)
+          if [ -z "$ELF_FILE" ]; then
+            echo "Error: Could not find compiled ELF file!"
+            exit 1
+          fi
+          
+          # Konwersja ELF -> HEX
           arm-none-eabi-objcopy -O ihex "$ELF_FILE" output/opensk_nrf52840.hex
           
-          # Pobranie konwertera UF2 i konwersja HEX -> UF2 (rodzina układów nRF52840: 0xADA52840)
+          # Pobranie konwertera UF2 i konwersja HEX -> UF2 (rodzina nRF52840: 0xADA52840)
           curl -sSL https://githubusercontent.com -o uf2conv.py
           python3 uf2conv.py output/opensk_nrf52840.hex -c -f 0xADA52840 -o output/opensk_nrf52840.uf2
+
 
       - name: Upload firmware artifacts
         uses: actions/upload-artifact@v4
