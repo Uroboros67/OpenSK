@@ -63,29 +63,21 @@ jobs:
         run: |
           mkdir -p output
           
-          echo "=== Searching for generated firmware files ==="
-          find third_party/wasefire -type f \( -name "*.hex" -o -name "*.bin" -o -name "*.elf" -o -name "runner*" \) ! -path "*/.git/*"
+          ELF_FILE="third_party/wasefire/target/thumbv7em-none-eabi/release/runner-nordic"
           
-          # Szukamy wygenerowanego pliku .hex (wasefire bundle tworzy zwykle plik .hex lub .bin)
-          HEX_FILE=$(find third_party/wasefire -type f -name "*.hex" | head -n 1)
-          
-          if [ -n "$HEX_FILE" ]; then
-            echo "Found HEX: $HEX_FILE"
-            cp "$HEX_FILE" output/opensk_supermini.hex
-          else
-            # Fallback: szukamy pliku ELF runnera w dowolnym podfolderze release
-            ELF_FILE=$(find third_party/wasefire -type f -path "*/release/*" ! -name "*.*" | grep -E "runner|nordic" | head -n 1)
-            echo "Found ELF: $ELF_FILE"
-            if [ -z "$ELF_FILE" ]; then
-              echo "Error: Neither HEX nor ELF file found!"
-              exit 1
-            fi
-            arm-none-eabi-objcopy -O ihex "$ELF_FILE" output/opensk_supermini.hex
+          if [ ! -f "$ELF_FILE" ]; then
+            echo "Error: $ELF_FILE not found!"
+            exit 1
           fi
           
-          # Konwersja HEX -> UF2 (rodzina układów nRF52840: 0xADA52840)
+          echo "Converting $ELF_FILE to HEX..."
+          arm-none-eabi-objcopy -O ihex "$ELF_FILE" output/opensk_supermini.hex
+          
+          echo "Downloading uf2conv.py and converting HEX to UF2..."
           curl -sSL https://githubusercontent.com -o uf2conv.py
           python3 uf2conv.py output/opensk_supermini.hex -c -f 0xADA52840 -o output/opensk_supermini.uf2
+
+          
       - name: Upload firmware artifacts
         uses: actions/upload-artifact@v4
         with:
