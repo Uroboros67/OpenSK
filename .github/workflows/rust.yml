@@ -74,8 +74,9 @@ jobs:
           arm-none-eabi-objcopy -O ihex "$ELF_FILE" output/opensk_supermini.hex
           
           echo "Downloading uf2conv.py and converting HEX to UF2..."
-          curl -sSL https://githubusercontent.com -o uf2conv.py
+          curl -f -sSL https://githubusercontent.com -o uf2conv.py
           python3 uf2conv.py output/opensk_supermini.hex -c -f 0xADA52840 -o output/opensk_supermini.uf2
+
 
           
       - name: Upload firmware artifacts
